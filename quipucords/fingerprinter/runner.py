@@ -27,6 +27,7 @@ from fingerprinter.constants import (
 from fingerprinter.jboss_eap import detect_jboss_eap
 from fingerprinter.jboss_fuse import detect_jboss_fuse
 from fingerprinter.jboss_web_server import detect_jboss_ws
+from fingerprinter.tomcat import detect_tomcat
 from fingerprinter.utils import strip_suffix
 from scanner.openshift import formatters as ocp_formatters
 from scanner.runner import ScanTaskRunner
@@ -973,7 +974,8 @@ class FingerprintTaskRunner(ScanTaskRunner):
         eap = detect_jboss_eap(source, raw_fact)
         fuse = detect_jboss_fuse(source, raw_fact)
         jws = detect_jboss_ws(source, raw_fact)
-        fingerprint["products"] = [eap, fuse, jws]
+        tomcat = detect_tomcat(source, raw_fact)
+        fingerprint["products"] = [eap, fuse, jws, tomcat]
 
     def _add_entitlements_to_fingerprint(
         self, source, raw_fact_key, raw_fact, fingerprint

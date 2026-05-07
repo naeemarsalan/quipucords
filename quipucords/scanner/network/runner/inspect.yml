@@ -33,4 +33,5 @@
     - jboss_fuse
     - jboss_ws
     - jboss_fuse_on_karaf
+    - tomcat
     - host_done

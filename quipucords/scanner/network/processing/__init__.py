@@ -17,6 +17,7 @@ from . import (
     redhat_packages,
     subman,
     system_purpose,
+    tomcat,
     user_data,
     virt,
     virt_what,

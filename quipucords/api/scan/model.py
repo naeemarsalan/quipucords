@@ -32,11 +32,13 @@ class Scan(BaseModel):
     JBOSS_EAP = "jboss_eap"
     JBOSS_FUSE = "jboss_fuse"
     JBOSS_WS = "jboss_ws"
+    TOMCAT = "tomcat"
 
     PRODUCTS = {
         JBOSS_EAP: PROD_DEF(JBOSS_EAP, True, f"{JBOSS_EAP}_ext", False, True),
         JBOSS_FUSE: PROD_DEF(JBOSS_FUSE, True, f"{JBOSS_FUSE}_ext", False, True),
         JBOSS_WS: PROD_DEF(JBOSS_WS, True, f"{JBOSS_WS}_ext", False, True),
+        TOMCAT: PROD_DEF(TOMCAT, True, f"{TOMCAT}_ext", False, True),
     }
 
     SUPPORTED_PRODUCTS = PRODUCTS.keys()
@@ -172,6 +174,9 @@ class Scan(BaseModel):
             )
             extra_vars[self.JBOSS_WS] = enable_products.get(
                 self.JBOSS_WS, Scan.PRODUCTS[self.JBOSS_WS].enabled
+            )
+            extra_vars[self.TOMCAT] = enable_products.get(
+                self.TOMCAT, Scan.PRODUCTS[self.TOMCAT].enabled
             )
 
         # Scan for EAP if fuse is in scan
