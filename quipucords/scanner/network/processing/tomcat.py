@@ -12,31 +12,8 @@ FIND_WARNING = (
 )
 
 
-class ProcessTomcatHomeCandidates(process.Processor):
-    """Process the combined list of CATALINA_HOME candidates."""
-
-    KEY = "tomcat_home_candidates"
-
-    @staticmethod
-    def process(output, dependencies=None):
-        """Return deduplicated, stripped paths."""
-        # This fact is set via set_fact from multiple internal_* sources,
-        # so it arrives already as a list (not an Ansible result dict).
-        # However, the metaclass registration still applies.
-        if isinstance(output, list):
-            return sorted(
-                {p.strip().rstrip("/") for p in output if p and p.strip()}
-            )
-        stdout = output.get("stdout", "")
-        if FIND_WARNING in stdout:
-            return process.NO_DATA
-        return sorted(
-            {
-                p.strip().rstrip("/")
-                for p in output.get("stdout_lines", [])
-                if p and p.strip()
-            }
-        )
+# NOTE: tomcat_home_candidates is set via set_fact (combined list) and
+# bypasses the processing pipeline — no Processor needed.
 
 
 class ProcessTomcatRunningProcesses(process.Processor):
@@ -82,21 +59,8 @@ class ProcessTomcatListenPorts(process.Processor):
         return [line.strip() for line in lines if line.strip()]
 
 
-class ProcessTomcatVersion(process.Processor):
-    """Process the combined tomcat version list."""
-
-    KEY = "tomcat_version"
-
-    @staticmethod
-    def process(output, dependencies=None):
-        """Return version strings."""
-        if isinstance(output, list):
-            return [v.strip() for v in output if v and v.strip()]
-        return [
-            line.strip()
-            for line in output.get("stdout_lines", [])
-            if line and line.strip()
-        ]
+# NOTE: tomcat_version is set via set_fact (combined list) and
+# bypasses the processing pipeline — no Processor needed.
 
 
 class ProcessTomcatServerXml(util.StdoutPassthroughProcessor):
