@@ -7,26 +7,26 @@
 # =================== A. DISCOVER CATALINA_HOME / CATALINA_BASE ===================
 
 - name: search for CATALINA_HOME and CATALINA_BASE from running processes
-  raw: export LANG=C LC_ALL=C; ps -A -o args 2>/dev/null | grep -E 'catalina\.(base|home)=' | grep -v grep | sed -n -e 's/.*-Dcatalina.base=\([^[:space:]]*\).*/\1/pg' -e 's/.*-Dcatalina.home=\([^[:space:]]*\).*/\1/pg' | xargs -n 1 --no-run-if-empty readlink --canonicalize 2>/dev/null | sort -u
+  raw: export LANG=C LC_ALL=C TERM=dumb; ps -A -o args 2>/dev/null | grep catalina | grep -v grep | tr ' ' '\n' | grep -E '^-Dcatalina\.(base|home)=' | cut -d= -f2 | sort -u
   register: internal_tomcat_find_home_from_process
   ignore_errors: yes
   when: 'tomcat'
 
 - name: search for catalina.sh with locate
-  raw: export LANG=C LC_ALL=C; locate bin/catalina.sh 2>/dev/null | sed -n 's|/bin/catalina\.sh$||p' | xargs -n 1 --no-run-if-empty readlink --canonicalize 2>/dev/null | sort -u
+  raw: export LANG=C LC_ALL=C TERM=dumb; locate bin/catalina.sh 2>/dev/null | sed -n 's|/bin/catalina\.sh$||p' | xargs -n 1 --no-run-if-empty readlink --canonicalize 2>/dev/null | sort -u | sed 's/\x1b\[[0-9;]*m//g; s/\x1b\][^\x07\x1b]*[\x07\x1b]//g'
   register: internal_tomcat_find_home_from_locate
   become: yes
   ignore_errors: yes
   when: 'user_has_sudo and internal_have_locate and tomcat'
 
 - name: search for catalina.sh with find in search directories
-  raw: export LANG=C LC_ALL=C; find {{search_directories}} -xdev -type f -name catalina.sh -path '*/bin/catalina.sh' 2>/dev/null | sed -n 's|/bin/catalina\.sh$||p' | xargs -n 1 --no-run-if-empty readlink --canonicalize 2>/dev/null | sort -u
+  raw: export LANG=C LC_ALL=C TERM=dumb; find {{search_directories}} -xdev -type f -name catalina.sh -path '*/bin/catalina.sh' 2>/dev/null | sed -n 's|/bin/catalina\.sh$||p' | xargs -n 1 --no-run-if-empty readlink --canonicalize 2>/dev/null | sort -u | sed 's/\x1b\[[0-9;]*m//g; s/\x1b\][^\x07\x1b]*[\x07\x1b]//g'
   register: internal_tomcat_find_home_from_search
   ignore_errors: yes
   when: 'tomcat_ext'
 
 - name: search for tomcat systemd services
-  raw: export LANG=C LC_ALL=C TERM=dumb; for svc in $(systemctl list-unit-files --no-pager 2>/dev/null | grep -E '(tomcat|jws).*\.service' | awk '{print $1}'); do dir=$(systemctl show "$svc" -p WorkingDirectory --value 2>/dev/null); if [ -n "$dir" ] && [ "$dir" != "" ]; then echo "$dir"; fi; edir=$(systemctl show "$svc" -p ExecStart --value 2>/dev/null | sed -n 's|.*catalina.base=\([^[:space:]]*\).*|\1|p'); if [ -n "$edir" ] && [ "$edir" != "" ]; then echo "$edir"; fi; done | xargs -n 1 --no-run-if-empty readlink --canonicalize 2>/dev/null | sort -u
+  raw: export LANG=C LC_ALL=C TERM=dumb; for svc in $(systemctl list-unit-files --no-pager 2>/dev/null | grep -E '(tomcat|jws).*\.service' | awk '{print $1}'); do dir=$(systemctl show "$svc" -p WorkingDirectory --value 2>/dev/null); if [ -n "$dir" ] && [ "$dir" != "" ]; then echo "$dir"; fi; edir=$(systemctl show "$svc" -p ExecStart --value 2>/dev/null | sed -n 's|.*catalina.base=\([^[:space:]]*\).*|\1|p'); if [ -n "$edir" ] && [ "$edir" != "" ]; then echo "$edir"; fi; done | xargs -n 1 --no-run-if-empty readlink --canonicalize 2>/dev/null | sort -u | sed 's/\x1b\[[0-9;]*m//g; s/\x1b\][^\x07\x1b]*[\x07\x1b]//g'
   register: internal_tomcat_find_home_from_systemctl
   become: yes
   ignore_errors: yes
@@ -43,9 +43,10 @@
   when: 'tomcat'
 
 - name: validate CATALINA_HOME candidates with ls
-  raw: export LANG=C LC_ALL=C; ls -d "{{ item }}" 2>/dev/null
+  raw: export LANG=C LC_ALL=C TERM=dumb; ls -d "{{ item }}" 2>/dev/null | sed 's/\x1b\[[0-9;]*m//g; s/\x1b\][^\x07\x1b]*[\x07\x1b]//g'
   register: internal_tomcat_validate_homes
   with_items: "{{ tomcat_home_candidates }}"
+  become: yes
   ignore_errors: yes
   when: 'tomcat'
 
@@ -58,7 +59,7 @@
 # =================== B. CAPTURE RUNTIME STATE ===================
 
 - name: gather tomcat running processes
-  raw: export LANG=C LC_ALL=C; ps -eo pid,user,args --columns 10000 2>/dev/null | grep -E '[Dd]catalina\.(home|base)' | grep java | grep -v grep
+  raw: export LANG=C LC_ALL=C TERM=dumb; ps -eo pid,user,args --columns 10000 2>/dev/null | grep -E '[Dd]catalina\.(home|base)' | grep java | grep -v 'grep\|sed\|awk' | sed 's/\x1b\[[0-9;]*m//g; s/\x1b\][^\x07\x1b]*[\x07\x1b]//g'
   register: internal_tomcat_running_processes
   ignore_errors: yes
   when: 'tomcat'
@@ -69,7 +70,7 @@
   ignore_errors: yes
 
 - name: gather JVM version for tomcat processes
-  raw: export LANG=C LC_ALL=C; for pid in $(pgrep -f catalina 2>/dev/null); do exe=$(readlink /proc/$pid/exe 2>/dev/null); if [ -n "$exe" ]; then ver=$("$exe" -version 2>&1 | head -3); echo "PID=$pid EXE=$exe VERSION=$ver"; fi; done
+  raw: export LANG=C LC_ALL=C TERM=dumb; for pid in $(pgrep -f catalina 2>/dev/null); do JAVA_BIN=$(cat /proc/$pid/cmdline 2>/dev/null | tr '\0' '\n' | head -1); if [ -n "$JAVA_BIN" ] && [ -x "$JAVA_BIN" ]; then ver=$("$JAVA_BIN" -version 2>&1 | head -3); echo "PID=$pid EXE=$JAVA_BIN VERSION=$ver"; fi; done | sed 's/\x1b\[[0-9;]*m//g; s/\x1b\][^\x07\x1b]*[\x07\x1b]//g'
   register: internal_tomcat_jvm_version
   ignore_errors: yes
   when: 'tomcat'
@@ -80,7 +81,7 @@
   ignore_errors: yes
 
 - name: gather listen ports for tomcat processes
-  raw: export LANG=C LC_ALL=C; for pid in $(pgrep -f catalina 2>/dev/null); do ports=$(ss -tlnp 2>/dev/null | grep ",pid=$pid," | awk '{print $4}' | sed 's/.*://' | sort -un | tr '\n' ','); if [ -z "$ports" ]; then ports=$(netstat -tlnp 2>/dev/null | grep "$pid/" | awk '{print $4}' | sed 's/.*://' | sort -un | tr '\n' ','); fi; echo "PID=$pid PORTS=$ports"; done
+  raw: export LANG=C LC_ALL=C TERM=dumb; for pid in $(pgrep -f catalina 2>/dev/null); do ports=$(ss -tlnp 2>/dev/null | grep ",pid=$pid," | awk '{print $4}' | sed 's/.*://' | sort -un | tr '\n' ','); if [ -z "$ports" ]; then ports=$(netstat -tlnp 2>/dev/null | grep "$pid/" | awk '{print $4}' | sed 's/.*://' | sort -un | tr '\n' ','); fi; echo "PID=$pid PORTS=$ports"; done | sed 's/\x1b\[[0-9;]*m//g; s/\x1b\][^\x07\x1b]*[\x07\x1b]//g'
   register: internal_tomcat_listen_ports
   become: yes
   ignore_errors: yes
@@ -93,42 +94,27 @@
 
 # =================== C. DETECT TOMCAT VERSION ===================
 
-- name: detect tomcat version via version.sh
-  raw: export LANG=C LC_ALL=C; "{{ item }}"/bin/version.sh 2>/dev/null | grep -E 'Server (version|number)'
-  register: internal_tomcat_version_from_script
-  with_items: "{{ tomcat_home_candidates }}"
+- name: detect tomcat version via all methods
+  raw: export LANG=C LC_ALL=C TERM=dumb; for home in {{ tomcat_home_candidates | default([]) | select('match', '^/') | join(' ') }}; do JAVA_HOME=$(find /usr/lib/jvm -maxdepth 1 -type d -name 'java-*' 2>/dev/null | sort -V | tail -1); export JAVA_HOME; "$home"/bin/version.sh 2>/dev/null | grep -E 'Server (version|number)'; cat "$home"/RELEASE-NOTES 2>/dev/null | head -3; done
+  register: internal_tomcat_version
+  become: yes
   ignore_errors: yes
   when: 'tomcat'
 
-- name: detect tomcat version via catalina.jar manifest
-  raw: export LANG=C LC_ALL=C; unzip -p "{{ item }}"/lib/catalina.jar META-INF/MANIFEST.MF 2>/dev/null | grep -E 'Implementation-Version|Specification-Version'
-  register: internal_tomcat_version_from_manifest
-  with_items: "{{ tomcat_home_candidates }}"
-  ignore_errors: yes
-  when: 'tomcat and internal_have_unzip'
-
-- name: detect tomcat version via RELEASE-NOTES
-  raw: export LANG=C LC_ALL=C; head -5 "{{ item }}"/RELEASE-NOTES 2>/dev/null || head -5 "{{ item }}"/webapps/docs/RELEASE-NOTES.txt 2>/dev/null
-  register: internal_tomcat_version_from_release_notes
-  with_items: "{{ tomcat_home_candidates }}"
-  ignore_errors: yes
-  when: 'tomcat'
-
-- name: combine tomcat versions into a list
+- name: set tomcat_version fact
   set_fact:
-    tomcat_version: "{{
-        (internal_tomcat_version_from_script.get('stdout_lines', []) +
-         internal_tomcat_version_from_manifest.get('stdout_lines', []) +
-         internal_tomcat_version_from_release_notes.get('stdout_lines', []))|difference(['']) | unique }}"
+    tomcat_version: "{{ internal_tomcat_version.get('stdout_lines', []) | select('match', '.*[Tt]omcat.*|.*[Ss]erver.*|.*[Vv]ersion.*') | list | unique }}"
   ignore_errors: yes
   when: 'tomcat'
 
 # =================== D. SLURP SERVER-LEVEL CONFIG FILES ===================
 
 - name: capture conf/server.xml
-  raw: export LANG=C LC_ALL=C; head -c 1000000 "{{ item }}"/conf/server.xml 2>/dev/null
+  raw: export LANG=C LC_ALL=C TERM=dumb; if [ -f "{{ item }}"/conf/server.xml ]; then head -c 1000000 "{{ item }}"/conf/server.xml 2>/dev/null; fi
   register: internal_tomcat_server_xml
+  become: yes
   with_items: "{{ tomcat_home_candidates }}"
+  become: yes
   ignore_errors: yes
   when: 'tomcat'
 
@@ -138,9 +124,10 @@
   ignore_errors: yes
 
 - name: capture conf/context.xml
-  raw: export LANG=C LC_ALL=C; head -c 1000000 "{{ item }}"/conf/context.xml 2>/dev/null
+  raw: export LANG=C LC_ALL=C TERM=dumb; if [ -f "{{ item }}"/conf/context.xml ]; then head -c 1000000 "{{ item }}"/conf/context.xml 2>/dev/null; fi | sed 's/\x1b\[[0-9;]*m//g; s/\x1b\][^\x07\x1b]*[\x07\x1b]//g'
   register: internal_tomcat_context_xml
   with_items: "{{ tomcat_home_candidates }}"
+  become: yes
   ignore_errors: yes
   when: 'tomcat'
 
@@ -150,9 +137,10 @@
   ignore_errors: yes
 
 - name: capture conf/catalina.properties
-  raw: export LANG=C LC_ALL=C; head -c 1000000 "{{ item }}"/conf/catalina.properties 2>/dev/null
+  raw: export LANG=C LC_ALL=C TERM=dumb; if [ -f "{{ item }}"/conf/catalina.properties ]; then head -c 1000000 "{{ item }}"/conf/catalina.properties 2>/dev/null; fi | sed 's/\x1b\[[0-9;]*m//g; s/\x1b\][^\x07\x1b]*[\x07\x1b]//g'
   register: internal_tomcat_catalina_properties
   with_items: "{{ tomcat_home_candidates }}"
+  become: yes
   ignore_errors: yes
   when: 'tomcat'
 
@@ -162,9 +150,10 @@
   ignore_errors: yes
 
 - name: capture bin/setenv.sh
-  raw: export LANG=C LC_ALL=C; head -c 1000000 "{{ item }}"/bin/setenv.sh 2>/dev/null
+  raw: export LANG=C LC_ALL=C TERM=dumb; if [ -f "{{ item }}"/bin/setenv.sh ]; then head -c 1000000 "{{ item }}"/bin/setenv.sh 2>/dev/null; fi | sed 's/\x1b\[[0-9;]*m//g; s/\x1b\][^\x07\x1b]*[\x07\x1b]//g'
   register: internal_tomcat_setenv_sh
   with_items: "{{ tomcat_home_candidates }}"
+  become: yes
   ignore_errors: yes
   when: 'tomcat'
 
@@ -174,9 +163,10 @@
   ignore_errors: yes
 
 - name: capture conf/logging.properties
-  raw: export LANG=C LC_ALL=C; head -c 1000000 "{{ item }}"/conf/logging.properties 2>/dev/null
+  raw: export LANG=C LC_ALL=C TERM=dumb; if [ -f "{{ item }}"/conf/logging.properties ]; then head -c 1000000 "{{ item }}"/conf/logging.properties 2>/dev/null; fi | sed 's/\x1b\[[0-9;]*m//g; s/\x1b\][^\x07\x1b]*[\x07\x1b]//g'
   register: internal_tomcat_logging_properties
   with_items: "{{ tomcat_home_candidates }}"
+  become: yes
   ignore_errors: yes
   when: 'tomcat'
 
@@ -186,9 +176,10 @@
   ignore_errors: yes
 
 - name: capture conf/tomcat-users.xml with password redaction
-  raw: export LANG=C LC_ALL=C; if [ -f "{{ item }}"/conf/tomcat-users.xml ]; then HAS_CREDS=$(grep -c 'password=' "{{ item }}"/conf/tomcat-users.xml 2>/dev/null || echo 0); echo "HAS_CREDENTIALS=$HAS_CREDS"; echo "---CONTENT_START---"; head -c 1000000 "{{ item }}"/conf/tomcat-users.xml 2>/dev/null | sed -E 's/(password=)"[^"]*"/\1"[REDACTED]"/g'; else echo "HAS_CREDENTIALS=0"; echo "---CONTENT_START---"; fi
+  raw: export LANG=C LC_ALL=C TERM=dumb; if [ -f "{{ item }}"/conf/tomcat-users.xml ]; then HAS_CREDS=$(grep -c 'password=' "{{ item }}"/conf/tomcat-users.xml 2>/dev/null || echo 0); echo "HAS_CREDENTIALS=$HAS_CREDS"; echo "---CONTENT_START---"; head -c 1000000 "{{ item }}"/conf/tomcat-users.xml 2>/dev/null | sed -E 's/(password=)"[^"]*"/\1"[REDACTED]"/g'; else echo "HAS_CREDENTIALS=0"; echo "---CONTENT_START---"; fi | sed 's/\x1b\[[0-9;]*m//g; s/\x1b\][^\x07\x1b]*[\x07\x1b]//g'
   register: internal_tomcat_users_xml
   with_items: "{{ tomcat_home_candidates }}"
+  become: yes
   ignore_errors: yes
   when: 'tomcat'
 
@@ -198,9 +189,10 @@
   ignore_errors: yes
 
 - name: find per-host context descriptors
-  raw: export LANG=C LC_ALL=C; find "{{ item }}"/conf/Catalina -name '*.xml' -type f 2>/dev/null | head -100
+  raw: export LANG=C LC_ALL=C TERM=dumb; find "{{ item }}"/conf/Catalina -name '*.xml' -type f 2>/dev/null | head -100 | sed 's/\x1b\[[0-9;]*m//g; s/\x1b\][^\x07\x1b]*[\x07\x1b]//g'
   register: internal_tomcat_host_context_xmls
   with_items: "{{ tomcat_home_candidates }}"
+  become: yes
   ignore_errors: yes
   when: 'tomcat'
 
@@ -212,9 +204,10 @@
 # =================== E. ENUMERATE DEPLOYED APPLICATIONS ===================
 
 - name: enumerate deployed applications
-  raw: export LANG=C LC_ALL=C; for d in $(find "{{ item }}"/webapps -mindepth 1 -maxdepth 1 -type d 2>/dev/null | head -50); do sz=$(du -sb "$d" 2>/dev/null | awk '{print $1}'); echo "DIR|$(basename $d)|$d|exploded|${sz:-0}"; done; for w in $(find "{{ item }}"/webapps -mindepth 1 -maxdepth 1 -type f -name '*.war' 2>/dev/null | head -50); do sz=$(stat -c '%s' "$w" 2>/dev/null); echo "WAR|$(basename $w .war)|$w|war|${sz:-0}"; done
+  raw: export LANG=C LC_ALL=C TERM=dumb; for d in $(find "{{ item }}"/webapps -mindepth 1 -maxdepth 1 -type d 2>/dev/null | head -50); do sz=$(du -sb "$d" 2>/dev/null | awk '{print $1}'); echo "DIR|$(basename $d)|$d|exploded|${sz:-0}"; done; for w in $(find "{{ item }}"/webapps -mindepth 1 -maxdepth 1 -type f -name '*.war' 2>/dev/null | head -50); do sz=$(stat -c '%s' "$w" 2>/dev/null); echo "WAR|$(basename $w .war)|$w|war|${sz:-0}"; done | sed 's/\x1b\[[0-9;]*m//g; s/\x1b\][^\x07\x1b]*[\x07\x1b]//g'
   register: internal_tomcat_deployed_apps
   with_items: "{{ tomcat_home_candidates }}"
+  become: yes
   ignore_errors: yes
   when: 'tomcat'
 
@@ -226,9 +219,10 @@
 # =================== F. PER-WAR INTROSPECTION ===================
 
 - name: extract web.xml from deployed apps
-  raw: export LANG=C LC_ALL=C; for d in $(find "{{ item }}"/webapps -mindepth 1 -maxdepth 1 -type d 2>/dev/null | head -50); do if [ -f "$d/WEB-INF/web.xml" ]; then echo "===APP:$(basename $d)==="; head -c 1000000 "$d/WEB-INF/web.xml" 2>/dev/null; fi; done; for w in $(find "{{ item }}"/webapps -mindepth 1 -maxdepth 1 -type f -name '*.war' 2>/dev/null | head -50); do echo "===APP:$(basename $w .war)==="; unzip -p "$w" WEB-INF/web.xml 2>/dev/null | head -c 1000000; done
+  raw: export LANG=C LC_ALL=C TERM=dumb; for d in $(find "{{ item }}"/webapps -mindepth 1 -maxdepth 1 -type d 2>/dev/null | head -50); do if [ -f "$d/WEB-INF/web.xml" ]; then echo "===APP:$(basename $d)==="; head -c 1000000 "$d/WEB-INF/web.xml" 2>/dev/null; fi; done; for w in $(find "{{ item }}"/webapps -mindepth 1 -maxdepth 1 -type f -name '*.war' 2>/dev/null | head -50); do echo "===APP:$(basename $w .war)==="; unzip -p "$w" WEB-INF/web.xml 2>/dev/null | head -c 1000000; done | sed 's/\x1b\[[0-9;]*m//g; s/\x1b\][^\x07\x1b]*[\x07\x1b]//g'
   register: internal_tomcat_app_web_xml
   with_items: "{{ tomcat_home_candidates }}"
+  become: yes
   ignore_errors: yes
   when: 'tomcat'
 
@@ -238,9 +232,10 @@
   ignore_errors: yes
 
 - name: extract pom.xml from deployed apps
-  raw: export LANG=C LC_ALL=C; for d in $(find "{{ item }}"/webapps -mindepth 1 -maxdepth 1 -type d 2>/dev/null | head -50); do for pom in $(find "$d/META-INF/maven" -name pom.xml -type f 2>/dev/null); do echo "===APP:$(basename $d) POM:$pom==="; head -c 1000000 "$pom" 2>/dev/null; done; done; for w in $(find "{{ item }}"/webapps -mindepth 1 -maxdepth 1 -type f -name '*.war' 2>/dev/null | head -50); do for pom_entry in $(unzip -l "$w" 2>/dev/null | grep 'META-INF/maven.*pom\.xml' | awk '{print $NF}'); do echo "===APP:$(basename $w .war) POM:$pom_entry==="; unzip -p "$w" "$pom_entry" 2>/dev/null | head -c 1000000; done; done
+  raw: export LANG=C LC_ALL=C TERM=dumb; for d in $(find "{{ item }}"/webapps -mindepth 1 -maxdepth 1 -type d 2>/dev/null | head -50); do for pom in $(find "$d/META-INF/maven" -name pom.xml -type f 2>/dev/null); do echo "===APP:$(basename $d) POM:$pom==="; head -c 1000000 "$pom" 2>/dev/null; done; done; for w in $(find "{{ item }}"/webapps -mindepth 1 -maxdepth 1 -type f -name '*.war' 2>/dev/null | head -50); do for pom_entry in $(unzip -l "$w" 2>/dev/null | grep 'META-INF/maven.*pom\.xml' | awk '{print $NF}'); do echo "===APP:$(basename $w .war) POM:$pom_entry==="; unzip -p "$w" "$pom_entry" 2>/dev/null | head -c 1000000; done; done | sed 's/\x1b\[[0-9;]*m//g; s/\x1b\][^\x07\x1b]*[\x07\x1b]//g'
   register: internal_tomcat_app_pom_xml
   with_items: "{{ tomcat_home_candidates }}"
+  become: yes
   ignore_errors: yes
   when: 'tomcat'
 
@@ -250,9 +245,10 @@
   ignore_errors: yes
 
 - name: extract pom.properties from deployed apps
-  raw: export LANG=C LC_ALL=C; for d in $(find "{{ item }}"/webapps -mindepth 1 -maxdepth 1 -type d 2>/dev/null | head -50); do for pp in $(find "$d/META-INF/maven" -name pom.properties -type f 2>/dev/null); do echo "===APP:$(basename $d) POMPROPS:$pp==="; cat "$pp" 2>/dev/null; done; done; for w in $(find "{{ item }}"/webapps -mindepth 1 -maxdepth 1 -type f -name '*.war' 2>/dev/null | head -50); do for pp_entry in $(unzip -l "$w" 2>/dev/null | grep 'META-INF/maven.*pom\.properties' | awk '{print $NF}'); do echo "===APP:$(basename $w .war) POMPROPS:$pp_entry==="; unzip -p "$w" "$pp_entry" 2>/dev/null; done; done
+  raw: export LANG=C LC_ALL=C TERM=dumb; for d in $(find "{{ item }}"/webapps -mindepth 1 -maxdepth 1 -type d 2>/dev/null | head -50); do for pp in $(find "$d/META-INF/maven" -name pom.properties -type f 2>/dev/null); do echo "===APP:$(basename $d) POMPROPS:$pp==="; cat "$pp" 2>/dev/null; done; done; for w in $(find "{{ item }}"/webapps -mindepth 1 -maxdepth 1 -type f -name '*.war' 2>/dev/null | head -50); do for pp_entry in $(unzip -l "$w" 2>/dev/null | grep 'META-INF/maven.*pom\.properties' | awk '{print $NF}'); do echo "===APP:$(basename $w .war) POMPROPS:$pp_entry==="; unzip -p "$w" "$pp_entry" 2>/dev/null; done; done | sed 's/\x1b\[[0-9;]*m//g; s/\x1b\][^\x07\x1b]*[\x07\x1b]//g'
   register: internal_tomcat_app_pom_properties
   with_items: "{{ tomcat_home_candidates }}"
+  become: yes
   ignore_errors: yes
   when: 'tomcat'
 
@@ -262,9 +258,10 @@
   ignore_errors: yes
 
 - name: list WEB-INF/lib jars from deployed apps
-  raw: export LANG=C LC_ALL=C; for d in $(find "{{ item }}"/webapps -mindepth 1 -maxdepth 1 -type d 2>/dev/null | head -50); do echo "===APP:$(basename $d)==="; ls -1 "$d/WEB-INF/lib/"*.jar 2>/dev/null | xargs -n1 basename 2>/dev/null; done; for w in $(find "{{ item }}"/webapps -mindepth 1 -maxdepth 1 -type f -name '*.war' 2>/dev/null | head -50); do echo "===APP:$(basename $w .war)==="; unzip -l "$w" 2>/dev/null | grep 'WEB-INF/lib/.*\.jar' | awk '{print $NF}' | xargs -n1 basename 2>/dev/null; done
+  raw: export LANG=C LC_ALL=C TERM=dumb; for d in $(find "{{ item }}"/webapps -mindepth 1 -maxdepth 1 -type d 2>/dev/null | head -50); do echo "===APP:$(basename $d)==="; ls -1 "$d/WEB-INF/lib/"*.jar 2>/dev/null | xargs -n1 basename 2>/dev/null; done; for w in $(find "{{ item }}"/webapps -mindepth 1 -maxdepth 1 -type f -name '*.war' 2>/dev/null | head -50); do echo "===APP:$(basename $w .war)==="; unzip -l "$w" 2>/dev/null | grep 'WEB-INF/lib/.*\.jar' | awk '{print $NF}' | xargs -n1 basename 2>/dev/null; done | sed 's/\x1b\[[0-9;]*m//g; s/\x1b\][^\x07\x1b]*[\x07\x1b]//g'
   register: internal_tomcat_app_lib_jars
   with_items: "{{ tomcat_home_candidates }}"
+  become: yes
   ignore_errors: yes
   when: 'tomcat'
 
@@ -274,9 +271,10 @@
   ignore_errors: yes
 
 - name: extract Spring Boot config from deployed apps
-  raw: export LANG=C LC_ALL=C; for d in $(find "{{ item }}"/webapps -mindepth 1 -maxdepth 1 -type d 2>/dev/null | head -50); do found=""; if [ -f "$d/WEB-INF/classes/application.properties" ]; then found="true"; echo "===APP:$(basename $d) FILE:application.properties==="; head -c 1000000 "$d/WEB-INF/classes/application.properties"; fi; if [ -f "$d/WEB-INF/classes/application.yml" ]; then found="true"; echo "===APP:$(basename $d) FILE:application.yml==="; head -c 1000000 "$d/WEB-INF/classes/application.yml"; fi; done; for w in $(find "{{ item }}"/webapps -mindepth 1 -maxdepth 1 -type f -name '*.war' 2>/dev/null | head -50); do for cfg in application.properties application.yml; do content=$(unzip -p "$w" "WEB-INF/classes/$cfg" 2>/dev/null | head -c 1000000); if [ -n "$content" ]; then echo "===APP:$(basename $w .war) FILE:$cfg==="; echo "$content"; fi; done; done
+  raw: export LANG=C LC_ALL=C TERM=dumb; for d in $(find "{{ item }}"/webapps -mindepth 1 -maxdepth 1 -type d 2>/dev/null | head -50); do found=""; if [ -f "$d/WEB-INF/classes/application.properties" ]; then found="true"; echo "===APP:$(basename $d) FILE:application.properties==="; head -c 1000000 "$d/WEB-INF/classes/application.properties"; fi; if [ -f "$d/WEB-INF/classes/application.yml" ]; then found="true"; echo "===APP:$(basename $d) FILE:application.yml==="; head -c 1000000 "$d/WEB-INF/classes/application.yml"; fi; done; for w in $(find "{{ item }}"/webapps -mindepth 1 -maxdepth 1 -type f -name '*.war' 2>/dev/null | head -50); do for cfg in application.properties application.yml; do content=$(unzip -p "$w" "WEB-INF/classes/$cfg" 2>/dev/null | head -c 1000000); if [ -n "$content" ]; then echo "===APP:$(basename $w .war) FILE:$cfg==="; echo "$content"; fi; done; done | sed 's/\x1b\[[0-9;]*m//g; s/\x1b\][^\x07\x1b]*[\x07\x1b]//g'
   register: internal_tomcat_app_spring_config
   with_items: "{{ tomcat_home_candidates }}"
+  become: yes
   ignore_errors: yes
   when: 'tomcat'
 
@@ -288,9 +286,10 @@
 # =================== G. KEYSTORE DISCOVERY ===================
 
 - name: find keystore files under CATALINA_BASE
-  raw: export LANG=C LC_ALL=C; find "{{ item }}" -type f \( -name '*.jks' -o -name '*.p12' -o -name '*.pfx' -o -name '*.keystore' \) 2>/dev/null | head -50
+  raw: export LANG=C LC_ALL=C TERM=dumb; find "{{ item }}" -type f \( -name '*.jks' -o -name '*.p12' -o -name '*.pfx' -o -name '*.keystore' \) 2>/dev/null | head -50 | sed 's/\x1b\[[0-9;]*m//g; s/\x1b\][^\x07\x1b]*[\x07\x1b]//g'
   register: internal_tomcat_keystore_candidates
   with_items: "{{ tomcat_home_candidates }}"
+  become: yes
   ignore_errors: yes
   when: 'tomcat'
 
@@ -300,9 +299,10 @@
   ignore_errors: yes
 
 - name: list keystore contents with default password
-  raw: export LANG=C LC_ALL=C; for ks in $(find "{{ item }}" -type f \( -name '*.jks' -o -name '*.p12' -o -name '*.pfx' -o -name '*.keystore' \) 2>/dev/null | head -50); do echo "===KEYSTORE:$ks==="; ls -l "$ks" 2>/dev/null; keytool -list -v -keystore "$ks" -storepass changeit 2>/dev/null | grep -E 'Alias name|Creation date|Entry type|Owner|Issuer|Valid from|Serial number'; done
+  raw: export LANG=C LC_ALL=C TERM=dumb; for ks in $(find "{{ item }}" -type f \( -name '*.jks' -o -name '*.p12' -o -name '*.pfx' -o -name '*.keystore' \) 2>/dev/null | head -50); do echo "===KEYSTORE:$ks==="; ls -l "$ks" 2>/dev/null; keytool -list -v -keystore "$ks" -storepass changeit 2>/dev/null | grep -E 'Alias name|Creation date|Entry type|Owner|Issuer|Valid from|Serial number'; done | sed 's/\x1b\[[0-9;]*m//g; s/\x1b\][^\x07\x1b]*[\x07\x1b]//g'
   register: internal_tomcat_keystore_listings
   with_items: "{{ tomcat_home_candidates }}"
+  become: yes
   ignore_errors: yes
   when: 'tomcat'
 

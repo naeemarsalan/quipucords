@@ -15,6 +15,20 @@ PRODUCT = "Apache Tomcat"
 VERSION_KEY = "version"
 RAW_FACT_KEY = "raw_fact_key"
 
+# Regex to strip ANSI escape sequences (CSI sequences and OSC sequences)
+_ANSI_RE = re.compile(r"\x1b\[[0-9;]*m|\x1b\][^\x07\x1b]*(?:\x07|\x1b\\)")
+
+
+def _strip_ansi(text):
+    """Remove ANSI/OSC terminal escape sequences from a string.
+
+    :param text: input string (or non-string, returned as-is)
+    :returns: cleaned string with escape codes removed
+    """
+    if not isinstance(text, str):
+        return text
+    return _ANSI_RE.sub("", text)
+
 # Fact keys from the tomcat Ansible role
 TOMCAT_HOME_CANDIDATES = "tomcat_home_candidates"
 TOMCAT_RUNNING_PROCESSES = "tomcat_running_processes"
@@ -66,6 +80,9 @@ def _extract_versions(raw_versions):
     for line in raw_versions:
         if not isinstance(line, str):
             continue
+        line = _strip_ansi(line)
+        if not line.strip():
+            continue
         for pattern in (SERVER_VERSION_RE, IMPL_VERSION_RE, RELEASE_NOTES_RE):
             match = pattern.search(line)
             if match:
@@ -95,6 +112,8 @@ def _parse_server_xml(content):
     }
     if not content or not isinstance(content, str):
         return result
+
+    content = _strip_ansi(content)
 
     try:
         root = ET.fromstring(content)
@@ -248,6 +267,7 @@ def _parse_multi_section_output(content, marker_prefix="===APP:"):
     if not content or not isinstance(content, str):
         return sections
 
+    content = _strip_ansi(content)
     current_key = None
     current_lines = []
 
@@ -653,9 +673,16 @@ def detect_tomcat(source, facts):
 
     raw_facts = {}
 
-    # Gather facts
+    # Gather facts — strip ANSI from list entries
     home_candidates = facts.get(TOMCAT_HOME_CANDIDATES, [])
+    if isinstance(home_candidates, list):
+        home_candidates = [
+            _strip_ansi(h) for h in home_candidates
+            if isinstance(h, str) and _strip_ansi(h).startswith("/")
+        ]
     running_processes = facts.get(TOMCAT_RUNNING_PROCESSES, [])
+    if isinstance(running_processes, list):
+        running_processes = [_strip_ansi(p) for p in running_processes if isinstance(p, str)]
     version_data = facts.get(TOMCAT_VERSION, [])
 
     versions = _extract_versions(version_data) if version_data else []
@@ -679,7 +706,11 @@ def detect_tomcat(source, facts):
     server_xml_data = facts.get(TOMCAT_SERVER_XML)
     if server_xml_data and isinstance(server_xml_data, dict):
         for _base, content in server_xml_data.items():
-            if content and isinstance(content, str):
+            if content and content is not False and isinstance(content, str):
+                # Skip ANSI-junk keys (keys that don't look like paths)
+                clean_base = _strip_ansi(_base) if isinstance(_base, str) else ""
+                if clean_base and not clean_base.startswith("/"):
+                    continue
                 server_config = _parse_server_xml(content)
                 raw_facts[TOMCAT_SERVER_XML] = True
                 break
